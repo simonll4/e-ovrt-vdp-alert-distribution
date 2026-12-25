@@ -7,25 +7,27 @@ El distribuidor se integra mediante contratos y artefactos, no mediante imports 
 | Componente | Relación con distribución |
 |---|---|
 | control-plane | produce `control.alert.v1`, `alerts.jsonl` y el bus de alertas |
-| runner experimental | dispara la corrida por HTTP (`POST :8082/api/runs`), ordena la secuencia y valida el summary; subproceso CLI sólo como fallback |
+| runner de la consola | lanza la corrida por HTTP (`POST :8082/api/runs`), ordena la secuencia y valida el summary; ejecutarlo como proceso hijo es solo un respaldo |
 | broker MQTT | recibe `control.notification.v1` con QoS 1 |
 | consolidación | preserva `distribution/` como sibling de `media/` y `control/` |
 | generador de reporte | incorpora summary y último outcome por alerta |
 | webconsole | muestra conteos, p95, estado y outcome de notificación |
 
-El distribuidor no necesita conocer las APIs HTTP de media-plane o control-plane. El runner absorbe
-esa coordinación: por default (ADR-020) le habla al servicio de distribución (`eovrt-distribute
-serve`, puerto `:8082`, espejo del control-plane — ver `docs/specs/45-distribucion-alertas.md` §9
-en el repo documental). El preflight sondea `GET /healthz`, el disparo es `POST /api/runs` y el
-runner pollea `GET /api/runs/{id}` hasta estado terminal (`succeeded` es el único éxito;
-`failed`/`cancelled` se propagan como error). El subproceso CLI quedó como **fallback operativo**
-(`EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`) y **dejó de ser un patrón de acople**. Los
-contratos de esta página (envelopes, buses, summary) son **idénticos por ambos caminos** —
-verificado con la misma corrida por CLI y por HTTP produciendo `distribution_summary.json`
-byte-equivalente salvo latencias.
+El distribuidor no necesita conocer las APIs HTTP de media-plane o control-plane. Esa coordinación es
+del **runner**, la parte de la consola que ejecuta los experimentos. El runner le habla al servicio de
+distribución (`eovrt-distribute serve`, `:8082`): antes de empezar comprueba `GET /healthz`, lanza la
+corrida con `POST /api/runs` y consulta `GET /api/runs/{id}` hasta que termina. Solo `succeeded` es un
+éxito; `failed` y `cancelled` se informan como error.
 
-> **✎ Historia (2026-08-18):** hasta ADR-019/ADR-020 el único camino era el subproceso por
-> experimento (ADR-018, derogada por ADR-020).
+`succeeded` quiere decir que la corrida terminó de procesar las alertas, no que se hayan entregado. Si el broker
+estuvo caído, termina `succeeded` igual, con las alertas en `dead_letter`. Para saber si los avisos salieron hay
+que mirar `summary.counts`: `delivered` contra `dead_letter`.
+
+Hay un respaldo operativo, que se activa con `EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`: el
+runner ejecuta la línea de comandos como proceso hijo. Los contratos de esta página son los mismos por
+los dos caminos: la misma corrida da el mismo `distribution_summary.json`, salvo las latencias. El
+motivo de elegir HTTP está en
+[Decisiones](06-decisiones-y-limitaciones.md#http-como-único-acople-con-la-consola).
 
 ## Dos buses diferentes
 
@@ -43,6 +45,10 @@ media-plane --detecciones--> control-plane --alertas--> alert-distribution
 
 Configurar `eovrt-distribute live --endpoint` con el bus de detecciones es un error de topología: el
 consumidor espera topics `control.alert.v1.*` y envelopes de alerta.
+
+Las direcciones de esta página valen en una sola máquina. En el despliegue con contenedores, cada servicio
+se busca por su nombre en la red: `tcp://control-plane:5558` para el bus de alertas y `mosquitto` como
+host del broker.
 
 ## Integración DBE / replay
 
@@ -71,15 +77,16 @@ sequenceDiagram
     R->>P: generar report.json
 ```
 
-En el fallback por subproceso (camino offline, `EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`),
-`POST /api/runs` y el polling se reemplazan por la ejecución de `eovrt-distribute replay` y la
-lectura del summary por stdout, con la validación adicional stdout == archivo.
+En el respaldo por proceso hijo (`EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`), `POST /api/runs` y
+el polling se reemplazan por la ejecución de `eovrt-distribute replay` y la lectura del summary por
+stdout. La validación es la misma.
 
 El runner exige que `runs.distribution.mode` coincida con `runs.control.mode`. Si la consolidación o
 la distribución solicitada falla, marca el experimento como no exitoso y
 `distribution_status: failed`; no presenta un reporte como si el módulo hubiera completado.
 
-Ejemplo conceptual de manifiesto:
+Este fragmento muestra cómo se nombran las tres partes. No alcanza para correr: el manifiesto completo está en
+[la guía de experimentos](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/docs/experiments.md#2-de-toda-la-plataforma).
 
 ```yaml
 runs:
@@ -97,12 +104,11 @@ runs:
     mode: replay
 ```
 
-El campo `service` identifica el plano en el manifiesto. Por default el runner no resuelve ningún
-ejecutable: le habla al servicio en `EOVRT_CONSOLE_DISTRIBUTION_SERVICE_URL` (default
-`http://localhost:8082`). El ejecutable `eovrt-distribute` — instalado o el del `.venv` del
-repositorio hermano — sólo se resuelve en el **fallback**
-(`EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`). El manifiesto no cambia entre caminos: la
-selección del transporte es por entorno, no por manifiesto.
+El campo `service` identifica el plano en el manifiesto. El runner le habla al servicio en la dirección de
+`EOVRT_CONSOLE_DISTRIBUTION_SERVICE_URL` (por defecto, `http://localhost:8082`). El ejecutable
+`eovrt-distribute` —instalado, o el del `.venv` del repositorio hermano— solo se busca en el respaldo por
+proceso hijo. El manifiesto es el mismo por los dos caminos: cuál se usa se elige con la variable de
+entorno.
 
 ## Integración EBE / live
 
@@ -120,7 +126,7 @@ sequenceDiagram
     R->>C: iniciar live con alert_bus habilitado
     C-->>R: control_run_id y suscripción de entrada confirmada
     R->>D: POST /api/runs (mode live, endpoint :5558, control_run_id)
-    Note over R,D: el runner cede el event loop para que el consumidor arranque
+    Note over C,D: el control-plane espera al suscriptor antes de publicar
     R->>M: iniciar media con bus habilitado
     M->>C: detecciones por :5557
     C->>D: control.alert.v1.<run_id> por :5558
@@ -132,20 +138,41 @@ sequenceDiagram
 ```
 
 Cuando existe distribución, el runner habilita `alert_bus` en la configuración efectiva del
-control-plane y eleva `wait_for_subscriber_ms` al menos a 10 segundos. Luego dispara la corrida de
-distribución y le da una oportunidad explícita de comenzar antes de iniciar media. En el fallback
-por subproceso la secuencia es la misma, con `eovrt-distribute live --endpoint :5558
+control-plane y eleva `wait_for_subscriber_ms` al menos a 10 segundos. Luego lanza la corrida de
+distribución y le da una oportunidad explícita de comenzar antes de iniciar media. En el respaldo por
+proceso hijo la secuencia es la misma, con `eovrt-distribute live --endpoint :5558
 --control-run-id ...` en lugar del `POST`.
 
-El runner vigente pasa `control_run_id` y endpoint en el request (o al CLI en el fallback), pero no
-pasa backfill en su secuencia live. La capacidad de backfill existe para una ejecución directa o
-una integración que proporcione el archivo; no debe interpretarse como recuperación automática del
-runner actual.
+El runner pasa `control_run_id` y endpoint, pero no pasa backfill en su secuencia live. La capacidad de
+backfill existe para una ejecución directa o una integración que proporcione el archivo; no es una
+recuperación automática del runner.
 
-Si media o control fallan, el runner cancela la corrida de distribución: en el camino default llama
-`POST /api/runs/{id}/cancel` (best-effort) para que el servicio detenga la corrida activa; en el
-fallback termina el subproceso. Si el distribuidor falla o su summary no valida,
-`distribution_status` queda en `failed` y el resultado global no es exitoso.
+Si media o control fallan, el runner cancela la corrida de distribución: llama a
+`POST /api/runs/{id}/cancel` (best-effort) para que el servicio la detenga; en el respaldo, termina el
+proceso hijo. Si el distribuidor falla o su summary no valida, `distribution_status` queda en `failed` y
+el resultado global no es exitoso.
+
+## Si algo se cae
+
+Cada tramo guarda en un archivo lo que le entrega al siguiente. Por eso, casi todo se recupera volviendo a pasar ese archivo, sin
+repetir lo que ya salió:
+
+| Se cae… | Qué se pierde | Cómo se nota | Cómo se recupera |
+|---|---|---|---|
+| el plano de medios | Los cuadros que faltaban. Lo ya detectado está en su `detections.jsonl` | El plano de control cierra después de cinco minutos sin mensajes (`idle_timeout_s`) y lo anota en su `errors.jsonl`, como `BusIdleTimeout` | `eovrt-control replay` sobre ese archivo |
+| el plano de control | Las alertas que no llegó a confirmar y, a veces, las últimas líneas de sus archivos | La distribución no recibe el aviso de fin: cierra con `termination_reason: idle_timeout` o, si no se le puso un límite, **queda esperando** | Cancelar la corrida que espera, `eovrt-control replay` sobre `detections.jsonl` y `eovrt-distribute replay` sobre las alertas nuevas |
+| la distribución | Los avisos de lo que se confirmó mientras no estaba | El plano de control no se entera: escribe la alerta y sigue. Quedan alertas de `alerts.jsonl` que no figuran en `notifications.jsonl` | `eovrt-distribute replay` sobre ese `alerts.jsonl`, en la misma carpeta de salida: saltea lo ya entregado |
+| el broker | El aviso, después de tres intentos | `dead_letter` en `notifications.jsonl` y en el resumen | Lo mismo, con el broker de vuelta. Solo cuenta como hecho lo que quedó `delivered` |
+| quien recibe el aviso | Depende de su suscripción: el aviso se publica sin marca de retención | **No se nota.** «Entregado» quiere decir que lo recibió el broker | El aviso sigue en `alerts.jsonl`; este módulo no sabe quién lo leyó |
+
+Tres cuidados:
+
+- Al distribuir otra vez el mismo archivo no se repite lo ya entregado, pero una alerta que la primera vez se calló por repetida
+  puede salir ahora: la espera entre avisos empieza de cero en cada corrida.
+- Volver a correr el plano de control crea alertas con otro identificador, y la distribución las toma como nuevas, salvo que la
+  corrida se repita con el mismo `run.id`.
+- La consola no hace estas recuperaciones sola. Si falla el plano de medios o el de control, cancela la distribución y marca la
+  corrida como fallida.
 
 ## Topics MQTT
 
@@ -172,8 +199,17 @@ Las credenciales se leen exclusivamente de:
 - `EOVRT_MQTT_USERNAME`;
 - `EOVRT_MQTT_PASSWORD`.
 
-Host, puerto, prefijo y QoS se toman de YAML. El modo live requiere el extra `mqtt`. El laboratorio
-single-host usa un broker ligado a `127.0.0.1`; MQTT anónimo no debe exponerse fuera de loopback.
+Host, puerto, prefijo y QoS se toman de YAML. El modo live requiere el extra `mqtt`. En una sola máquina,
+el broker escucha en `127.0.0.1`; uno sin usuario ni contraseña no debe exponerse fuera de ahí.
+
+El aviso se publica sin marca de retención (*retain*): quien se suscriba después no recibe los
+anteriores.
+
+La prueba de integración (`python -m pytest -m integration`) publica contra un broker real en
+`127.0.0.1:1883`. Está excluida de la suite por defecto y, si no hay broker, se saltea e informa la
+causa: el canal no propaga el error de red, lo devuelve como `SendResult(ok=False, error=...)`. Cómo
+levantar un broker, con Docker o sin él, está en
+[el README del despliegue](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/infra/platform/README.md).
 
 ## Reporte consolidado
 
@@ -192,19 +228,21 @@ no sustituye la latencia real de una alerta en vivo.
 
 ## Webconsole
 
-La webconsole nunca consulta al broker MQTT. Durante la corrida, su BFF (el runner) sí le habla al
-servicio de distribución por HTTP — preflight `GET /healthz`, disparo `POST /api/runs` y polling de
-`GET /api/runs/{id}` hasta estado terminal (ADR-020). Para mostrar una corrida, en cambio, lee el
-`report.json` consolidado:
+Durante un experimento, el runner le habla al servicio de distribución por HTTP. Para mostrar una corrida
+terminada, en cambio, la consola no consulta al servicio ni al broker: lee el `report.json`
+consolidado:
 
 - conteos por outcome;
 - p95 y estado de `t_alert-notification`;
 - alertas inválidas omitidas;
 - último outcome de entrega en la columna “Notificada”.
 
-Esta lectura desacoplada permite abrir una corrida terminada aunque el servicio de distribución y
-el broker ya no estén activos. El costo del acople HTTP es el inverso: cuando la distribución está
-habilitada, la webconsole exige el servicio arriba para poder correr.
+Por eso una corrida terminada se puede abrir aunque el servicio de distribución y el broker ya no estén
+activos. Para correr un experimento con distribución, en cambio, el servicio tiene que estar levantado.
+
+La excepción son las pantallas de demostración: ahí la consola abre un **testigo**, un suscriptor propio
+de `eovrt/alerts/#` que muestra el mensaje tal como llegó al broker. No participa de la entrega; sirve
+para comprobar que el aviso pasó por ahí.
 
 ## Ejecución directa
 
@@ -228,6 +266,10 @@ eovrt-distribute live \
 
 `--idle-timeout-ms` debe ser finito y mayor que cero. En live también puede proporcionarse
 `--backfill /ruta/control/alerts.jsonl`.
+
+`configs/example.yaml` simula el envío (`channel.mode: dry_run`), y sin `--config` también se simula: el resumen
+dice `delivered`, pero al broker no llega nada. Para publicar, copiar el archivo, poner `channel.mode: live` y la
+dirección del broker, y usar un directorio de salida nuevo. En el resumen, `mode` dice cuál de los dos fue.
 
 ## Siguiente lectura
 

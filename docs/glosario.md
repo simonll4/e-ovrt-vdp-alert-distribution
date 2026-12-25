@@ -15,6 +15,11 @@ los `alert_id` ya leídos en el backfill.
 
 Véase [Lógica de distribución](03-logica-de-distribucion.md#8-backfill-y-bus-live).
 
+## Broker
+
+Servidor intermediario de MQTT: recibe los mensajes que un programa publica en un canal y se los pasa a
+quienes estén suscriptos. No es parte de este módulo.
+
 ## Cooldown
 
 Ventana temporal durante la cual se suprimen alertas nuevas con la misma clave semántica. Por
@@ -22,11 +27,18 @@ defecto agrupa por condición y fuente. Solo una entrega exitosa inicia la venta
 
 Véase [Supresión por cooldown](03-logica-de-distribucion.md#4-supresión-por-cooldown).
 
+## CR-01 y CR-02
+
+Las dos condiciones de riesgo que confirma el plano de control: persona sin casco (CR-01) y persona sin
+chaleco de alta visibilidad (CR-02). Llegan en `condition_id`, junto con la gravedad; este módulo no las
+evalúa.
+
 ## DBE
 
-Evaluación basada en datos (*data-based evaluation*). En este servicio corresponde al modo
-`replay`, que procesa un archivo histórico después de la corrida. Su latencia de distribución se
-etiqueta `wall_clock_dbe` y no representa latencia operacional live.
+Escenario fuera de línea: se trabaja sobre archivos ya grabados. En este servicio corresponde al modo
+`replay`, que procesa el `alerts.jsonl` de una corrida terminada. Su latencia de distribución se
+etiqueta `wall_clock_dbe` y no representa la de una alerta en vivo. Los dos escenarios se explican en
+[la portada del proyecto](https://github.com/simonll4/e-ovrt-vdp/blob/main/plataforma/04-escenarios-dbe-ebe.md).
 
 Véase [Integración DBE](05-integracion-con-la-plataforma.md#integración-dbe--replay).
 
@@ -47,7 +59,7 @@ Véase [Servicio HTTP](02-arquitectura.md#servicio-http).
 
 ## EBE
 
-Evaluación basada en eventos (*event-based evaluation*). Corresponde al modo `live`, en el que el
+Escenario en vivo: los eventos llegan mientras ocurren. Corresponde al modo `live`, en el que el
 distribuidor consume el bus mientras la corrida está activa.
 
 Véase [Integración EBE](05-integracion-con-la-plataforma.md#integración-ebe--live).
@@ -63,8 +75,8 @@ Véase [Contratos y artefactos](04-contratos-y-artefactos.md#transporte-live-bus
 ## Estados de corrida
 
 Ciclo de vida de una corrida bajo el servicio HTTP: `running` mientras el pipeline procesa,
-`succeeded` al terminar con summary válido, `failed` ante un error y `cancelled` tras una
-cancelación cooperativa. Sólo `succeeded` cuenta como éxito para el runner; `failed` y `cancelled`
+`succeeded` al terminar de procesar, aunque algún aviso haya quedado sin entregar (eso lo dice
+`summary.counts`), `failed` ante una excepción y `cancelled` cuando una corrida `live` se detuvo a pedido. Sólo `succeeded` cuenta como éxito para el runner; `failed` y `cancelled`
 se propagan como error.
 
 Véase [Servicio HTTP](02-arquitectura.md#servicio-http).
@@ -83,6 +95,13 @@ entregadas leyendo todas las generaciones del directorio. Al comenzar una nueva 
 mismo directorio, la generación previa se archiva como `notifications.<n>.jsonl`; nada se borra.
 
 Véase [Artefactos persistidos](04-contratos-y-artefactos.md#artefactos-persistidos).
+
+## MQTT
+
+Protocolo de mensajería por canales (*topics*): un programa publica, un servidor intermediario reparte y
+los suscriptores reciben. Es el único medio por el que este módulo envía avisos.
+
+Véase [Topics MQTT](05-integracion-con-la-plataforma.md#topics-mqtt).
 
 ## Notificación
 
@@ -126,12 +145,18 @@ de patrones y `experiment_id` correlaciona los planos en el experimento paraguas
 
 Véase [Cadena contractual](04-contratos-y-artefactos.md#cadena-contractual).
 
+## Runner
+
+La parte de la consola web que ejecuta los experimentos: lanza la corrida en cada uno de los tres
+servicios, en orden, espera a que terminen y arma el reporte.
+
+Véase [Integración con la plataforma](05-integracion-con-la-plataforma.md#dependencias-entre-planos).
+
 ## Servicio de distribución
 
-Daemon HTTP de vida larga expuesto por `eovrt-distribute serve` en `:8082` (ADR-019), espejo del
-control-plane. Dispara corridas `replay`/`live` vía `POST /api/runs`, sirve estado y summary por
-`GET /api/runs/{id}` y admite una corrida activa a la vez. Es el camino por default del runner de
-la webconsole (ADR-020).
+Proceso de vida larga que se levanta con `eovrt-distribute serve` y escucha en `:8082`. Lanza corridas
+`replay` o `live` con `POST /api/runs`, da el estado y el summary por `GET /api/runs/{id}` y admite una
+corrida activa a la vez. Es el camino que usa el runner de la consola.
 
 Véase [Servicio HTTP](02-arquitectura.md#servicio-http).
 
@@ -142,6 +167,11 @@ directa de pruebas. Sus estadísticas se incluyen en el summary.
 
 Véase [Fuentes](02-arquitectura.md#fuentes).
 
+## Sujeto
+
+A quién se refiere la alerta (`subject_key`): una persona, si el plano de control lee por sujeto, o la
+escena completa, si lee por escena.
+
 ## `talert_notification_ms`
 
 Latencia de distribución registrada únicamente para entregas. Se separa por `live` y
@@ -151,9 +181,8 @@ Véase [Latencia](03-logica-de-distribucion.md#6-latencia).
 
 ## Transporte del runner
 
-Camino por el que el runner de la webconsole ejecuta la distribución. El default es **HTTP**
-contra el servicio de `:8082` (ADR-020, que derogó a ADR-018); el **subproceso** CLI sobrevive
-sólo como fallback operativo, seleccionable con `EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`.
-Ambos transportes producen artefactos y contratos idénticos.
+Camino por el que el runner de la consola ejecuta la distribución. El normal es **HTTP**, contra el
+servicio de `:8082`; el **proceso hijo** por línea de comandos es un respaldo operativo que se activa con
+`EOVRT_CONSOLE_DISTRIBUTION_TRANSPORT=subprocess`. Los dos producen los mismos artefactos y contratos.
 
 Véase [Integración con la plataforma](05-integracion-con-la-plataforma.md#dependencias-entre-planos).

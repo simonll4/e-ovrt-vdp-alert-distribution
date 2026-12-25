@@ -51,9 +51,10 @@ El servicio deliberadamente no:
 - resuelve o reabre episodios del control-plane;
 - altera el estado persistido por el productor;
 - ofrece un dashboard propio;
-- coordina múltiples corridas simultáneas: el daemon HTTP (`eovrt-distribute serve`, ADR-019)
-  existe y es compartido entre experimentos, pero admite una corrida activa a la vez y no ofrece
-  cola compartida ni administración global;
+- incluye quién reciba el aviso: un celular, una sirena o una pantalla pueden suscribirse al canal
+  MQTT, pero no son parte del proyecto;
+- coordina varias corridas simultáneas: el servicio HTTP (`eovrt-distribute serve`) atiende una por
+  vez y no ofrece cola ni administración global;
 - coordina múltiples distribuidores sobre un ledger común;
 - promete entrega exactly-once a un consumidor remoto.
 
@@ -63,7 +64,7 @@ Una entrada inválida tampoco se transforma en una alerta “corregida”. Se co
 ## Unidad de trabajo
 
 La unidad recibida es una alerta confirmada. La unidad idempotente de entrega es el par
-`(notification_id, channel)`. Como en esta iteración el único canal es MQTT, dos ejecuciones que
+`(notification_id, channel)`. Como el único canal es MQTT, dos ejecuciones que
 usen el mismo directorio de salida reconocerán una alerta entregada previamente y registrarán
 `skipped_duplicate`.
 

@@ -1,61 +1,74 @@
-# Documentación del servicio de distribución de alertas
+# Documentación de la distribución de alertas
 
-Este conjunto explica qué lugar ocupa `e-ovrt_alert-distribution` en E-OVRT, qué decisiones toma
-sobre una alerta ya confirmada y qué garantías ofrece al resto de la plataforma. La referencia
-parte del comportamiento vigente del código y sus pruebas; las especificaciones históricas de
-[`superpowers/`](superpowers/) se conservan como trazabilidad del diseño.
+Estas páginas explican qué hace el módulo con una alerta ya confirmada, por qué se hizo así y qué garantiza al resto de la
+plataforma. Para instalarlo y probarlo, está el [README de la raíz](../README.md).
 
-## Recorrido recomendado
+## Cómo funciona hoy
 
-1. [Propósito y alcance](01-proposito-y-alcance.md): por qué existe el servicio y dónde termina su
+Siete páginas, en el orden en que conviene leerlas:
+
+1. [Propósito y alcance](01-proposito-y-alcance.md): por qué existe el módulo y dónde termina su
    responsabilidad.
-2. [Arquitectura](02-arquitectura.md): componentes, dependencias y modelo de ejecución.
+2. [Arquitectura](02-arquitectura.md): componentes, dependencias y maneras de ejecutarlo.
 3. [Lógica de distribución](03-logica-de-distribucion.md): cómo se decide el destino de cada
    alerta.
-4. [Contratos y artefactos](04-contratos-y-artefactos.md): schemas, topics, outcomes y archivos.
-5. [Integración con la plataforma](05-integracion-con-la-plataforma.md): secuencias replay y live.
-6. [Decisiones y limitaciones](06-decisiones-y-limitaciones.md): garantías, trade-offs y alcance
-   deliberado.
-7. [Glosario](glosario.md): vocabulario compartido.
+4. [Contratos y artefactos](04-contratos-y-artefactos.md): qué lleva cada mensaje y cada archivo.
+5. [Integración con la plataforma](05-integracion-con-la-plataforma.md): cómo lo usa la consola, fuera
+   de línea y en vivo.
+6. [Decisiones y limitaciones](06-decisiones-y-limitaciones.md): qué garantiza, por qué se hizo así y
+   qué no ofrece.
+7. [Glosario](glosario.md): el vocabulario de estas páginas.
 
-Para instalar el paquete o consultar el CLI, véase el [README de la raíz](../README.md).
+### La idea central
 
-## Idea central
-
-El distribuidor recibe hechos que el control-plane ya confirmó. No vuelve a interpretar detecciones
-ni patrones: decide si corresponde notificar, intenta entregar la notificación por MQTT y deja
-evidencia auditable de cada resultado.
+El distribuidor recibe hechos que el plano de control ya confirmó. No vuelve a interpretar detecciones
+ni reglas: decide si corresponde avisar, intenta entregar el aviso por MQTT y deja constancia de cada
+resultado.
 
 ```text
 alerta confirmada + política + historial de entrega
                          ↓
-       notificación entregada, suprimida o agotada
+       aviso entregado, suprimido o agotado
 ```
 
-La misma lógica se expone por tres superficies de ejecución:
+La misma lógica se ejecuta de tres maneras, con los mismos contratos y los mismos archivos de salida:
 
-- `replay` (DBE): consume un `alerts.jsonl` ya producido.
-- `live` (EBE): consume el bus de alertas mientras la corrida está activa y puede completar el
-  comienzo mediante backfill.
-- `serve` (servicio HTTP en `:8082`, ADR-019): daemon de vida larga que dispara esas mismas
-  corridas (`replay` o `live`) vía `POST /api/runs`; es el camino por default del runner de la
-  webconsole (ADR-020).
+- `replay`, fuera de línea (DBE): lee el `alerts.jsonl` de una corrida terminada;
+- `live`, en vivo (EBE): lee el bus de alertas mientras la corrida está activa, y puede completar el
+  comienzo con un archivo (*backfill*);
+- `serve`, el servicio HTTP en `:8082`: lanza corridas `replay` o `live` con `POST /api/runs`. Es el
+  camino que usa la consola.
 
-Las tres superficies ejecutan el mismo `Distributor`, producen los mismos contratos y escriben los
-mismos artefactos.
+## Decisiones
 
-## Fuentes de autoridad
+Están reunidas en [Decisiones y limitaciones](06-decisiones-y-limitaciones.md), cada una con su motivo:
 
-La documentación se contrastó con:
+- [Un servicio HTTP propio](06-decisiones-y-limitaciones.md#un-servicio-http-propio): por qué dejó de
+  ser solo una línea de comandos.
+- [HTTP como único acople con la consola](06-decisiones-y-limitaciones.md#http-como-único-acople-con-la-consola):
+  por qué la consola no lo ejecuta como proceso hijo.
+- [Una corrida activa a la vez](06-decisiones-y-limitaciones.md#una-corrida-activa-a-la-vez): qué
+  resuelve el servicio y qué no.
+- [MQTT QoS 1 más ledger local](06-decisiones-y-limitaciones.md#mqtt-qos-1-más-ledger-local): por qué la
+  garantía es «al menos una vez».
+- [Cooldown en memoria](06-decisiones-y-limitaciones.md#cooldown-en-memoria),
+  [retry fijo](06-decisiones-y-limitaciones.md#retry-fijo),
+  [ledger por generaciones](06-decisiones-y-limitaciones.md#ledger-jsonl-append-only-por-generaciones) y
+  [un solo canal](06-decisiones-y-limitaciones.md#un-canal).
 
-- `src/eovrt_distribution/`, implementación vigente;
-- `tests/`, comportamiento de regresión;
-- `configs/example.yaml`, configuración pública;
-- `pyproject.toml`, runtime y dependencias;
-- spec 45, ADR-005, ADR-011, ADR-016, ADR-019 y ADR-020 del repositorio hermano `docs/`;
-- integración vigente del runner y del generador de reportes en
-  `e-ovrt_experimental-setup`.
+## Archivo
 
-Ante una diferencia accidental entre esta explicación y una versión futura del código, los modelos
-Pydantic y las pruebas del commit ejecutado son la referencia operativa. La documentación debe
-actualizarse junto con cualquier cambio de contrato o comportamiento.
+[`superpowers/`](superpowers/README.md) guarda los diseños y los planes con que se construyó el módulo.
+Son historia: no describen cómo funciona hoy.
+
+- [Diseño original del módulo](superpowers/specs/2026-07-18-alert-distribution-design.md), anterior al
+  servicio HTTP.
+- [Plan de construcción del módulo](superpowers/plans/2026-07-18-alert-distribution.md).
+- [Diseño del cierre del distribuidor](superpowers/specs/2026-08-12-cierre-distribuidor-design.md).
+- [Diseño de esta documentación](superpowers/specs/2026-08-13-documentacion-servicio-distribucion-design.md).
+- [Plan de esta documentación](superpowers/plans/2026-08-13-documentacion-servicio-distribucion.md).
+
+## Qué manda si algo no coincide
+
+La referencia es el código de `src/eovrt_distribution/` y sus pruebas en `tests/`. Un cambio de contrato
+o de comportamiento tiene que actualizar estas páginas en el mismo paso.

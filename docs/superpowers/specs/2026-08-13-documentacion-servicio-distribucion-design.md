@@ -1,5 +1,7 @@
 # Documentación integral del servicio de distribución — diseño
 
+> **Es archivo: un diseño de agosto de 2026.** No cuenta cómo funciona hoy; eso está en [la documentación](../../README.md).
+
 Fecha: 2026-08-13  
 Repositorio: `e-ovrt_alert-distribution`  
 Estado: aprobado para implementación

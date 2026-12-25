@@ -1,5 +1,8 @@
 # Cierre del distribuidor de alertas — diseño
 
+> **Es archivo: un diseño de agosto de 2026.** No cuenta cómo funciona hoy; eso está en [la documentación](../../README.md).
+> Las menciones a «docs/operacion», «doc N» o a una ADR sin enlace son del cuaderno interno del equipo, que no se publica.
+
 Fecha: 2026-08-12
 Repo: `e-ovrt_alert-distribution`
 Normativa: ADR-016, ADR-011 y spec 45 del repositorio hermano `docs/`.

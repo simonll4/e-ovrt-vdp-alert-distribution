@@ -1,5 +1,7 @@
 # Lógica de distribución
 
+Las palabras propias del módulo, como *ledger*, *envelope* y *outcome*, están en el [glosario](glosario.md).
+
 ## Flujo por alerta
 
 Cada elemento de la fuente atraviesa el mismo orden de decisiones. El orden es parte de la
@@ -68,6 +70,9 @@ Si la clave existe, se agrega un nuevo `DeliveryRecord` con:
 No se consulta al broker: el ledger local es la evidencia de que el proceso recibió PUBACK o que el
 modo `dry_run` completó el envío simulado.
 
+El registro no distingue los dos modos. Una alerta «entregada» en `dry_run` no se publica después en `live` si
+se usa el mismo directorio: para pasar de la simulación al envío real hay que usar uno nuevo.
+
 ## 4. Supresión por cooldown
 
 Si la notificación no es duplicada, se forma una clave con los campos configurados. Los únicos
@@ -98,7 +103,8 @@ Cuando `current_time - last_notified_time < cooldown_ms` **sobre la misma base**
 La clave se marca solo luego de `delivered`. Los resultados `failed` y `dead_letter` no consumen la
 ventana, de modo que una alerta posterior todavía puede intentar llegar al consumidor.
 
-El estado de cooldown vive en memoria y comienza vacío en cada proceso. A diferencia de la
+El estado de cooldown vive en memoria y comienza vacío en cada corrida, también cuando el servicio HTTP
+sigue levantado. A diferencia de la
 idempotencia, no se reconstruye desde el ledger.
 
 ## 5. Publicación y retry
@@ -118,8 +124,8 @@ jitter: la espera es fija.
 Ante un fallo de publicación —timeout sin PUBACK o error de red— el canal **resetea su cliente MQTT**
 (`loop_stop` + `disconnect`, con los errores del cierre absorbidos) antes de devolver
 `SendResult(ok=False)`. Así el siguiente intento crea un cliente nuevo y **reconecta**, en vez de
-reintentar contra un cliente ya muerto. El reset no agrega backoff ni sesión persistente: ADR-005
-(serie del proyecto, tres dígitos) recorta esta iteración a retry mínimo.
+reintentar contra un cliente ya muerto. El reset no agrega backoff ni sesión persistente: esta versión
+se limita a un retry mínimo.
 
 Al obtener éxito:
 
@@ -166,6 +172,10 @@ La rehidratación es **acumulativa sobre todas las generaciones**, no solo sobre
 entrega registrada en cualquier corrida previa sigue considerándose entregada, y una alerta ya
 entregada se clasifica como `skipped_duplicate` sin volver a publicarse.
 
+Una alerta suprimida por cooldown, en cambio, no cuenta como entregada. Si la corrida se repite sobre el
+mismo directorio, el cooldown empieza vacío y los duplicados no lo activan: esa alerta **se publica** en
+la segunda pasada, y recién en la tercera figura como `skipped_duplicate`.
+
 `dead_letter.jsonl` representa solo la ejecución actual y sigue la misma regla: al inicio la
 generación previa se archiva como `dead_letter.<n>.jsonl` en vez de eliminarse. Una corrida
 posterior exitosa no hereda agotamientos antiguos en el archivo vigente, pero la evidencia de los
@@ -185,6 +195,15 @@ La fuente mantiene el último `seq` del bus para detectar saltos. Los huecos se 
 `bus_dropped_events`; no pueden reconstruirse únicamente desde el socket, por lo que quedan
 expuestos en el summary para interpretar la calidad de la corrida.
 
+Con backfill hay tres salvedades:
+
+- El archivo tiene que traer un objeto JSON por línea. Otro valor JSON válido, como una lista, interrumpe la
+  corrida.
+- Las alertas de otra corrida que haya en el archivo se cuentan en `skipped_malformed`, aunque estén bien
+  formadas.
+- `bus_dropped_events` cuenta lo que no llegó por el bus aunque el archivo lo haya recuperado. Lo que aportó
+  solo el archivo es `backfill_read` menos `duplicates_from_backfill`: si los huecos son más, falta algo.
+
 Si se proporciona `control_run_id`, la suscripción se limita a esa corrida. Sin él, la primera alerta
 válida fija la corrida objetivo. Eventos de otras corridas se ignoran.
 
@@ -193,7 +212,9 @@ válida fija la corrida objetivo. Eventos de otras corridas se ignoran.
 La fuente live termina por una de estas razones, reflejada en `source_stats.termination_reason`:
 
 - `run_finished`: sentinel del control-plane;
-- `idle_timeout`: no llegaron mensajes durante el tiempo configurado;
+- `idle_timeout`: no llegaron mensajes durante el tiempo configurado (`--idle-timeout-ms`, o `idle_timeout_ms` en el pedido HTTP).
+  **Sin ese valor no hay límite:** si el plano de control se corta sin mandar el aviso de fin, la corrida queda esperando hasta que
+  alguien la cancele;
 - `requested_stop`: cancelación cooperativa.
 
 El canal se cierra en un bloque `finally`, incluso si una excepción interrumpe el procesamiento. En

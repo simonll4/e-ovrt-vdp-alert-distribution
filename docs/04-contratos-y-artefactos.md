@@ -1,5 +1,7 @@
 # Contratos y artefactos
 
+Las palabras propias del módulo, como *ledger*, *envelope* y *outcome*, están en el [glosario](glosario.md).
+
 ## Cadena contractual
 
 El servicio preserva la identidad de la alerta a través de contratos versionados:
@@ -20,7 +22,8 @@ es estricta: claves desconocidas producen un error en vez de ignorarse silencios
 
 ## Entrada: `control.alert.v1`
 
-El adaptador permite campos adicionales del productor, pero consume y valida los siguientes:
+El adaptador tolera campos adicionales del productor, aunque no los publica (ver
+[Cómo sumar un dato al aviso](#cómo-sumar-un-dato-al-aviso)). Consume y valida los siguientes:
 
 | Campo | Condición | Uso en distribución |
 |---|---|---|
@@ -48,10 +51,10 @@ Ejemplo mínimo válido:
   "control_run_id": "ctrl-001",
   "media_run_id": "media-001",
   "alert_id": "alert-001",
-  "pattern_id": "driver_distraction",
-  "condition_id": "phone_use",
-  "source_id": "camera-cabin",
-  "subject_key": "driver",
+  "pattern_id": "CR-01",
+  "condition_id": "CR-01",
+  "source_id": "camara-1",
+  "subject_key": "CR-01:camara-1",
   "severity": "high"
 }
 ```
@@ -102,32 +105,68 @@ se registra en `bus_dropped_events`.
 | `summary_text` | texto derivado de severidad, condición, fuente y sujeto |
 | `experiment_id` | alerta o `null` |
 
-Ejemplo de payload MQTT:
+Este es el aviso que sale de la primera alerta del [ejemplo del plano de control](https://github.com/Pandulc/e-ovrt_control-plane#probarlo):
 
 ```json
 {
   "schema_version": "control.notification.v1",
   "event_type": "notification_envelope",
-  "notification_id": "8a26d4f32142451a",
-  "control_run_id": "ctrl-001",
-  "media_run_id": "media-001",
-  "alert_id": "alert-001",
-  "pattern_id": "driver_distraction",
-  "condition_id": "phone_use",
-  "source_id": "camera-cabin",
-  "subject_key": "driver",
-  "severity": "high",
+  "notification_id": "c4626dcd11045683",
+  "control_run_id": "simulated_cr01_cr02_temporal",
+  "media_run_id": "simulated-media-cr01-cr02-temporal",
+  "alert_id": "31897c07-39ee-5c25-ac54-84c001688870",
+  "pattern_id": "CR-01",
+  "condition_id": "CR-01",
+  "source_id": "sim-risk-stream",
+  "subject_key": "CR-01:sim-risk-stream",
+  "severity": "medium",
   "episode_state": "open",
-  "media_timestamp_ms": null,
+  "media_timestamp_ms": 2000.0,
   "confirmed_wall_ms": null,
-  "evidence_ref": null,
-  "summary_text": "[high] phone_use confirmada en camera-cabin (sujeto driver)",
+  "evidence_ref": {
+    "pattern_id": "CR-01",
+    "condition_id": "CR-01",
+    "subject_key": "CR-01:sim-risk-stream",
+    "subject": {"detection_id": "worker_a", "label": "person", "confidence": 0.92, "bbox_xyxy": [100.0, 100.0, 260.0, 620.0]},
+    "missing_class": "helmet",
+    "supporting": [],
+    "score": 0.92,
+    "rationale": "No se encontro evidencia 'helmet' en region 'upper_body' de 1 sujeto(s).",
+    "subjects_in_evidence": 1
+  },
+  "summary_text": "[medium] CR-01 confirmada en sim-risk-stream (sujeto CR-01:sim-risk-stream)",
   "experiment_id": null
 }
 ```
 
-El `notification_id` del ejemplo es la derivación real de `alert-001`. El payload se publica en
-`<topic_prefix>/high`.
+Se publica en `<topic_prefix>/medium`, porque ese ejemplo le da gravedad `medium` a la falta de casco; con las reglas de la plataforma es
+`high`. `confirmed_wall_ms` está vacío porque salió de un archivo: en vivo trae la hora a la que se publicó la alerta.
+
+`subject_key` dice de quién es la cuenta: `<regla>:<cámara>` si el plano de control mira la escena, y `<regla>:<cámara>:<persona>` si sigue
+a cada persona. No es el nombre de nadie.
+
+`evidence_ref` es una copia de lo que el plano de control vio en el cuadro que confirmó la alerta:
+
+| Campo | Qué es |
+|---|---|
+| `subject` | La persona en falta que se vio con más confianza: su caja, en píxeles, y esa confianza |
+| `missing_class` | Lo que le falta: `helmet` o `vest` |
+| `supporting` | Las otras personas en falta de ese cuadro, si hay |
+| `subjects_in_evidence` | Cuántas personas en falta había en ese cuadro |
+| `score` | La confianza con que se vio a esa persona. No es una probabilidad de infracción |
+| `rationale` | El motivo, en una frase para quien depura |
+
+### Cómo sumar un dato al aviso
+
+Un campo que este módulo no conoce no rompe nada, pero tampoco se publica. Hoy, por ejemplo, `unit_id` y
+`frame_index` vienen en la alerta y no salen en el aviso. Hay dos maneras de hacer llegar un dato nuevo:
+
+- **Dentro de `evidence`.** Ese objeto se copia entero a `evidence_ref`. Si el plano de control agrega ahí el
+  dato, llega al aviso sin tocar este repositorio.
+- **Como campo propio.** Se agrega como opcional, con valor por defecto `None`, en `_AlertInput` y en
+  `NotificationEnvelope`, y se copia en `from_alert()`; las tres cosas están en
+  `src/eovrt_distribution/contracts/notification.py`. La versión sigue siendo `control.notification.v1`:
+  quien ya lee el aviso no tiene que cambiar.
 
 ## Registro: `control.delivery.v1`
 
@@ -261,11 +300,10 @@ orden de reproceso.
 ### `distribution_summary.json`
 
 Objeto JSON indentado con el resumen. Se escribe al final de un recorrido normal; la CLI imprime
-el mismo objeto en una línea por stdout. El runner valida schema, forma, valores no negativos y
-finitud de métricas antes de considerar exitosa la distribución. La verificación de equivalencia
-exacta entre stdout y archivo existe sólo en el camino por CLI (fallback subprocess): en el camino
-HTTP por default (ADR-020) no hay stdout — el runner pollea `GET /api/runs/{id}` y valida el
-summary que sirve el servicio, que es el mismo objeto persistido.
+el mismo objeto en una línea por stdout. Antes de dar por buena la distribución, el runner de la consola
+valida schema, forma, valores no negativos y finitud de las métricas, y comprueba que el resumen que
+recibió —de `GET /api/runs/{id}` o, en el respaldo por línea de comandos, por stdout— sea igual al
+archivo guardado.
 
 ## Ubicación consolidada
 
