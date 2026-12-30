@@ -1,4 +1,4 @@
-# e-ovrt_alert-distribution
+# e-ovrt-vdp-alert-distribution
 
 **El último tramo de E-OVRT-VDP: toma cada alerta ya confirmada y la envía como aviso por MQTT, un protocolo de mensajería.**
 
@@ -6,8 +6,8 @@
 > obra y avisa cuando una persona está sin casco o sin chaleco de alta visibilidad.
 >
 > [Qué es el proyecto](https://github.com/simonll4/e-ovrt-vdp) ·
-> [Resultados finales](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/results/README.md) ·
-> [Levantar la plataforma completa](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/infra/platform/README.md) ·
+> [Resultados finales](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/results/README.md) ·
+> [Levantar la plataforma completa](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/infra/platform/README.md) ·
 > [El informe](https://github.com/simonll4/e-ovrt-vdp/blob/main/informe/README.md)
 
 Recibe las alertas que el plano de control ya confirmó: persona sin casco (CR-01) o persona sin chaleco (CR-02). Decide si
@@ -71,7 +71,7 @@ simula el envío (`dry_run`). Si tu equipo tiene otra versión, [`uv`](https://d
 `uv venv --python 3.11 --seed .venv`.
 
 ```bash
-git clone https://github.com/simonll4/e-ovrt_alert-distribution.git
+git clone https://github.com/simonll4/e-ovrt-vdp-alert-distribution.git e-ovrt_alert-distribution
 cd e-ovrt_alert-distribution
 python3.11 -m venv .venv
 .venv/bin/pip install -e ".[mqtt,dev]"
@@ -128,17 +128,17 @@ Las pruebas automáticas, con esa misma instalación:
 | publicar de verdad | un broker MQTT, `channel.mode: live` en la configuración y una carpeta de salida nueva: el registro no distingue un envío simulado de uno real, y sobre la carpeta de la simulación saltearía todo como ya entregado |
 | correr la prueba contra un broker: `.venv/bin/python -m pytest -m integration -q` | un broker en `127.0.0.1:1883`; sin él, la prueba se saltea y dice por qué |
 | recibir alertas en vivo: `eovrt-distribute live` | el plano de control corriendo, con su bus de alertas habilitado |
-| ver la cadena completa, o levantar un broker | [el despliegue de la plataforma](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/infra/platform/README.md) |
+| ver la cadena completa, o levantar un broker | [el despliegue de la plataforma](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/infra/platform/README.md) |
 
 ## Dónde encaja
 
 | Repositorio | Qué hace | Puerto |
 |---|---|---|
 | [e-ovrt-vdp](https://github.com/simonll4/e-ovrt-vdp) | La portada: qué es el proyecto, cómo funciona y qué resultados dio | — |
-| [e-ovrt_media-plane](https://github.com/simonll4/e-ovrt_media-plane) | Plano de medios: recibe video o imágenes y detecta personas, cascos y chalecos | `:8080` |
+| [e-ovrt-vdp-media-plane](https://github.com/simonll4/e-ovrt-vdp-media-plane) | Plano de medios: recibe video o imágenes y detecta personas, cascos y chalecos | `:8080` |
 | [e-ovrt_control-plane](https://github.com/Pandulc/e-ovrt_control-plane) | Plano de control: aplica las reglas y confirma la alerta cuando la falta se sostiene | `:8081` |
-| **[e-ovrt_alert-distribution](https://github.com/simonll4/e-ovrt_alert-distribution)** | **Distribución: entrega cada alerta confirmada por MQTT** ← este repositorio | **`:8082`** |
-| [e-ovrt_experimental-setup](https://github.com/simonll4/e-ovrt_experimental-setup) | Experimentos, resultados, consola web y despliegue de la plataforma completa | `:8090` |
+| **[e-ovrt-vdp-alert-distribution](https://github.com/simonll4/e-ovrt-vdp-alert-distribution)** | **Distribución: entrega cada alerta confirmada por MQTT** ← este repositorio | **`:8082`** |
+| [e-ovrt-vdp-experimental-setup](https://github.com/simonll4/e-ovrt-vdp-experimental-setup) | Experimentos, resultados, consola web y despliegue de la plataforma completa | `:8090` |
 | [e-ovrt_datasets](https://github.com/Pandulc/e-ovrt_datasets) | Datos: bancos de evaluación, anotaciones de referencia y los scripts que los arman | — |
 
 ## Qué hay en cada carpeta

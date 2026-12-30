@@ -1,8 +1,8 @@
 # Propósito y alcance
 
-## Función dentro de E-OVRT
+## Función dentro de E-OVRT-VDP
 
-E-OVRT separa la percepción, la interpretación de riesgo y la entrega de avisos. El servicio de
+E-OVRT-VDP separa la percepción, la interpretación de riesgo y la entrega de avisos. El servicio de
 distribución implementa la última frontera: convierte alertas confirmadas en notificaciones
 entregables sin volver a decidir si existió una condición de riesgo.
 

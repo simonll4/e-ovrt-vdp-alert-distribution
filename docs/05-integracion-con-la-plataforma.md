@@ -86,7 +86,7 @@ la distribución solicitada falla, marca el experimento como no exitoso y
 `distribution_status: failed`; no presenta un reporte como si el módulo hubiera completado.
 
 Este fragmento muestra cómo se nombran las tres partes. No alcanza para correr: el manifiesto completo está en
-[la guía de experimentos](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/docs/experiments.md#2-de-toda-la-plataforma).
+[la guía de experimentos](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/docs/experiments.md#2-de-toda-la-plataforma).
 
 ```yaml
 runs:
@@ -209,7 +209,7 @@ La prueba de integración (`python -m pytest -m integration`) publica contra un 
 `127.0.0.1:1883`. Está excluida de la suite por defecto y, si no hay broker, se saltea e informa la
 causa: el canal no propaga el error de red, lo devuelve como `SendResult(ok=False, error=...)`. Cómo
 levantar un broker, con Docker o sin él, está en
-[el README del despliegue](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/infra/platform/README.md).
+[el README del despliegue](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/infra/platform/README.md).
 
 ## Reporte consolidado
 

@@ -214,7 +214,7 @@ de la consola. La política, el registro, los reintentos y el resumen no cambian
    tienen que elegir según ese campo.
 4. **La prueba**, como `tests/test_channel_mqtt.py`.
 5. **El chequeo previo de la consola**, si las corridas se lanzan desde ahí. Antes de empezar,
-   [`preflight.py`](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/webconsole/backend/src/eovrt_webconsole/preflight.py)
+   [`preflight.py`](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/webconsole/backend/src/eovrt_webconsole/preflight.py)
    le pide `channel.host` y `channel.port` a todo canal en modo `live` y prueba conectarse. Tiene que hacerlo solo con MQTT: a un
    canal de correo le rechaza la corrida.
 
@@ -244,7 +244,7 @@ Por línea de comandos, el proceso termina con la corrida; con `serve`, la corri
 sigue. El broker es una dependencia aparte.
 
 `infra/docker/Dockerfile` arma la imagen del servicio, con los extras `mqtt` y `service`. La construye y
-la levanta [el despliegue de la plataforma completa](https://github.com/simonll4/e-ovrt_experimental-setup/blob/main/infra/platform/README.md).
+la levanta [el despliegue de la plataforma completa](https://github.com/simonll4/e-ovrt-vdp-experimental-setup/blob/main/infra/platform/README.md).
 Dentro del contenedor el servicio escucha en todas las interfaces (`--host 0.0.0.0`); por línea de
 comandos, el valor por defecto es `127.0.0.1`.
 
